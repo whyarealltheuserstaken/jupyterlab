@@ -62,3 +62,10 @@
   text-overflow: ellipsis;
   overflow-x: hidden;
 }
+
+/* Keep display math on the heading row instead of a clipped block. */
+.jp-tocItem-content mjx-container {
+  display: inline-block !important;
+  margin: 0 !important;
+  vertical-align: middle;
+}

@@ -19,6 +19,30 @@ describe('TableOfContentsUtils', () => {
         ]
       ],
       [
+        '<h1>Energy $E=mc^2$</h1>',
+        [
+          {
+            text: 'Energy $E=mc^2$',
+            level: 1,
+            id: null,
+            prefix: '1. ',
+            skip: false
+          }
+        ]
+      ],
+      [
+        '<h1>Title <img src=x onerror=alert(1)></h1>',
+        [
+          {
+            text: 'Title ',
+            level: 1,
+            id: null,
+            prefix: '1. ',
+            skip: false
+          }
+        ]
+      ],
+      [
         '<h2>Title</h2>',
         [
           {

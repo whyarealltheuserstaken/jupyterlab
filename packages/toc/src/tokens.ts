@@ -3,6 +3,7 @@
 
 import type { ToolbarRegistry } from '@jupyterlab/apputils';
 import type { IObservableList } from '@jupyterlab/observables';
+import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import type { VDomRenderer } from '@jupyterlab/ui-components';
 import type { JSONObject } from '@lumino/coreutils';
 import { Token } from '@lumino/coreutils';
@@ -308,6 +309,13 @@ export namespace TableOfContents {
      * If no headings are present, text to display as a placeholder
      */
     placeholderText: string;
+
+    /**
+     * Typesetter used to render math in heading text.
+     *
+     * When omitted, heading text is shown as written.
+     */
+    latexTypesetter?: IRenderMime.ILatexTypesetter | null;
   }
 
   /**

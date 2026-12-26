@@ -656,6 +656,58 @@ front: matter
             }
           ]
         ],
+        [
+          '# Energy $$E=mc^2$$',
+          [
+            {
+              text: 'Energy $$E=mc^2$$',
+              level: 1,
+              line: 0,
+              raw: '# Energy $$E=mc^2$$',
+              prefix: '1. ',
+              skip: false
+            }
+          ]
+        ],
+        [
+          '# Angle \\\\(\\alpha\\\\)',
+          [
+            {
+              text: 'Angle \\(\\alpha\\)',
+              level: 1,
+              line: 0,
+              raw: '# Angle \\\\(\\alpha\\\\)',
+              prefix: '1. ',
+              skip: false
+            }
+          ]
+        ],
+        [
+          '# Mix $a$ and \\\\(b\\\\) end',
+          [
+            {
+              text: 'Mix $a$ and \\(b\\) end',
+              level: 1,
+              line: 0,
+              raw: '# Mix $a$ and \\\\(b\\\\) end',
+              prefix: '1. ',
+              skip: false
+            }
+          ]
+        ],
+        [
+          '# Plain heading',
+          [
+            {
+              text: 'Plain heading',
+              level: 1,
+              line: 0,
+              raw: '# Plain heading',
+              prefix: '1. ',
+              skip: false
+            }
+          ]
+        ],
         // The heading source keeps `<`, `>` and `&`, which `removeMath` escapes.
         [
           '# Case $n > 0$',
