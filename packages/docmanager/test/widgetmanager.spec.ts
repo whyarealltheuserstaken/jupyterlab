@@ -9,7 +9,7 @@ import {
   DocumentWidget,
   TextModelFactory
 } from '@jupyterlab/docregistry';
-import type { ServiceManager } from '@jupyterlab/services';
+import type { Contents, ServiceManager } from '@jupyterlab/services';
 import { acceptDialog, dangerDialog, dismissDialog } from '@jupyterlab/testing';
 import { ServiceManagerMock } from '@jupyterlab/services/lib/testutils';
 import { PromiseDelegate, UUID } from '@lumino/coreutils';
@@ -367,6 +367,66 @@ describe('@jupyterlab/docmanager', () => {
         await dismissDialog();
         await promise;
         expect(widget.isDisposed).toBe(false);
+      });
+
+      it('should discard unsaved edits to a newly created empty file', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        context.model.dirty = true;
+        const widget = manager.createWidget(widgetFactory, context);
+        const closed = manager.onClose(widget);
+        await Promise.all([dangerDialog(), closed]);
+
+        expect(widget.isDisposed).toBe(true);
+        const opts: Contents.IFetchOptions = {
+          format: textModelFactory.fileFormat,
+          type: textModelFactory.contentType,
+          content: true
+        };
+        const model = await services.contents.get(context.path, opts);
+        expect(model.content).toBe('');
+      });
+
+      it('should discard unsaved edits after an empty file was saved again', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        await context.save();
+        context.model.fromString('');
+        await context.save();
+        context.model.fromString('bar');
+        context.model.dirty = true;
+        const widget = manager.createWidget(widgetFactory, context);
+        const closed = manager.onClose(widget);
+        await Promise.all([dangerDialog(), closed]);
+
+        expect(widget.isDisposed).toBe(true);
+        const opts: Contents.IFetchOptions = {
+          format: textModelFactory.fileFormat,
+          type: textModelFactory.contentType,
+          content: true
+        };
+        const model = await services.contents.get(context.path, opts);
+        expect(model.content).toBe('');
+      });
+
+      it('should discard unsaved edits to a non-empty file', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        await context.save();
+        context.model.fromString('bar');
+        context.model.dirty = true;
+        const widget = manager.createWidget(widgetFactory, context);
+        const closed = manager.onClose(widget);
+        await Promise.all([dangerDialog(), closed]);
+
+        expect(widget.isDisposed).toBe(true);
+        const opts: Contents.IFetchOptions = {
+          format: textModelFactory.fileFormat,
+          type: textModelFactory.contentType,
+          content: true
+        };
+        const model = await services.contents.get(context.path, opts);
+        expect(model.content).toBe('foo');
       });
     });
   });

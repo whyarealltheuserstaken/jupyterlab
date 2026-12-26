@@ -81,3 +81,50 @@ describe('Context#save', () => {
     expect(context.model.dirty).toBe(false);
   });
 });
+
+describe('Context#revert', () => {
+  let manager: ServiceManager.IManager;
+
+  beforeAll(() => {
+    manager = new ServiceManagerMock();
+    return manager.ready;
+  });
+
+  it('should restore a notebook to the contents on disk', async () => {
+    const context = await initNotebookContext({ manager });
+    context.model.fromJSON(DEFAULT_CONTENT);
+    await context.save();
+    const cell = context.model.sharedModel.cells[0];
+    const saved = cell.getSource();
+    cell.updateSource(0, 0, 'print(1)\n');
+    expect(context.model.dirty).toBe(true);
+
+    await context.revert();
+
+    expect(context.model.dirty).toBe(false);
+    expect(context.model.sharedModel.cells[0].getSource()).toBe(saved);
+    context.dispose();
+  });
+
+  it('should restore a newly created notebook after unsaved edits', async () => {
+    const context = await initNotebookContext({ manager });
+    context.model.fromJSON({
+      cells: [],
+      metadata: {},
+      nbformat: 4,
+      nbformat_minor: 5
+    });
+    await context.save();
+    const cell = context.model.sharedModel.cells[0];
+    const saved = cell.getSource();
+    cell.updateSource(0, 0, 'x = 1\n');
+    expect(context.model.dirty).toBe(true);
+
+    await context.revert();
+    await context.revert();
+
+    expect(context.model.dirty).toBe(false);
+    expect(context.model.sharedModel.cells[0].getSource()).toBe(saved);
+    context.dispose();
+  });
+});

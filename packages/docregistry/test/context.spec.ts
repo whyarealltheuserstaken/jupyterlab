@@ -871,6 +871,59 @@ describe('docregistry/context', () => {
         expect(context.model.dirty).toBe(false);
       });
 
+      it('should revert a newly created empty file to empty content', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        context.model.dirty = true;
+        await context.revert();
+        expect(context.model.toString()).toBe('');
+        expect(context.model.dirty).toBe(false);
+      });
+
+      it('should revert after content is typed and deleted back to empty', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        context.model.fromString('');
+        context.model.dirty = true;
+        await context.revert();
+        expect(context.model.toString()).toBe('');
+        expect(context.model.dirty).toBe(false);
+      });
+
+      it('should revert unsaved edits after the empty file was saved again', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        await context.save();
+        context.model.fromString('');
+        await context.save();
+        context.model.fromString('bar');
+        context.model.dirty = true;
+        await context.revert();
+        expect(context.model.toString()).toBe('');
+        expect(context.model.dirty).toBe(false);
+      });
+
+      it('should revert a non-empty file after unsaved edits', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        await context.save();
+        context.model.fromString('bar');
+        context.model.dirty = true;
+        await context.revert();
+        expect(context.model.toString()).toBe('foo');
+        expect(context.model.dirty).toBe(false);
+      });
+
+      it('should be idempotent when reverting an empty file more than once', async () => {
+        await context.initialize(true);
+        context.model.fromString('foo');
+        context.model.dirty = true;
+        await context.revert();
+        await context.revert();
+        expect(context.model.toString()).toBe('');
+        expect(context.model.dirty).toBe(false);
+      });
+
       it('should normalize CRLF line endings to LF', async () => {
         await context.initialize(true);
         await manager.contents.save(context.path, {

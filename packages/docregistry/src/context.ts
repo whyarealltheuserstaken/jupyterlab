@@ -728,7 +728,8 @@ export class Context<
         if (path !== this._path) {
           return this._revert(initializeModel);
         }
-        if (contents.content) {
+        // Empty files have content `''`, which is a valid disk state.
+        if (contents.content !== null && contents.content !== undefined) {
           if (contents.format === 'json') {
             model.fromJSON(contents.content);
           } else {
@@ -745,8 +746,8 @@ export class Context<
             }
             model.fromString(content);
             // Saving restores the line endings, so the text matches the disk.
-            model.dirty = false;
           }
+          model.dirty = false;
         }
 
         this._updateContentsModel(contents);
