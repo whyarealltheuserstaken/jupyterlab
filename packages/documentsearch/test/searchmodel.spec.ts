@@ -43,6 +43,10 @@ class LogSearchProvider extends GenericSearchProvider {
   getInitialQuery() {
     return this._initialQuery;
   }
+
+  notifyStateChanged(): void {
+    this._stateChanged.emit();
+  }
 }
 
 describe('documentsearch/searchmodel', () => {
@@ -249,6 +253,52 @@ describe('documentsearch/searchmodel', () => {
         expect(readOnlyModel.replaceEnabled).toEqual(false);
         readOnlyModel.dispose();
         readOnly.dispose();
+      });
+    });
+
+    describe('#refresh()', () => {
+      it('should start the query again when the provider state changes', async () => {
+        model.searchExpression = 'query';
+        await provider.queryReceived;
+
+        provider.notifyStateChanged();
+        const query = await provider.queryReceived;
+        expect(query).not.toBeNull();
+        expect(query!.test('query')).toEqual(true);
+      });
+
+      it('should not start the query when the search has ended', async () => {
+        model.searchExpression = 'query';
+        await provider.queryReceived;
+        await model.endQuery();
+        await provider.queryEnded;
+
+        let received = false;
+        void provider.queryReceived.then(() => {
+          received = true;
+        });
+        provider.notifyStateChanged();
+        await new Promise(resolve => {
+          setTimeout(resolve, 50);
+        });
+        expect(received).toEqual(false);
+      });
+
+      it('should not start the query when the expression is empty', async () => {
+        model.searchExpression = 'query';
+        await provider.queryReceived;
+        model.searchExpression = '';
+        await provider.queryEnded;
+
+        let received = false;
+        void provider.queryReceived.then(() => {
+          received = true;
+        });
+        provider.notifyStateChanged();
+        await new Promise(resolve => {
+          setTimeout(resolve, 50);
+        });
+        expect(received).toEqual(false);
       });
     });
 

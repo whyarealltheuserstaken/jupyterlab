@@ -1,6 +1,6 @@
 // Copyright (c) Jupyter Development Team.
 // Distributed under the terms of the Modified BSD License.
-import type { IMapChange } from '@jupyter/ydoc';
+import type { CellChange, IMapChange, ISharedCell } from '@jupyter/ydoc';
 import { Dialog, showDialog } from '@jupyterlab/apputils';
 import type { CellSearchProvider, ICellModel } from '@jupyterlab/cells';
 import {
@@ -221,6 +221,7 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
       this
     );
     this._stopObservingLastCell();
+    this._stopObservingCellSources();
 
     this._modeChangeDebouncer.dispose();
 
@@ -401,11 +402,17 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
         }
 
         await cellSearchProvider.startQuery(query, this._filters);
+        this._observeCellSource(cell.model);
 
         return cellSearchProvider;
       })
     );
-    this._currentProviderIndex = currentProviderIndex;
+    this._currentProviderIndex =
+      this._searchProviders.length === 0 ? null : currentProviderIndex;
+
+    if (this._currentProviderIndex === null) {
+      return;
+    }
 
     // We do not want to show the first "current" closest to cursor as depending
     // on which way the user dragged the selection it would be:
@@ -428,6 +435,7 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
    * Stop the search and clear all internal state.
    */
   async endQuery(): Promise<void> {
+    this._stopObservingCellSources();
     await Promise.all(
       this._searchProviders.map(provider => {
         return provider.endQuery().then(() => {
@@ -585,6 +593,9 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
           void cellSearchProvider.startQuery(this._query, this._filters);
         }
       });
+    if (this._searchActive) {
+      this._observeCellSource(cell.model);
+    }
   }
 
   private _removeCellProvider(index: number) {
@@ -610,17 +621,26 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
         );
         break;
       case 'remove':
+        changes.oldValues.forEach(model => {
+          this._stopObservingCellSource(model);
+        });
         for (let index = 0; index < changes.oldValues.length; index++) {
           this._removeCellProvider(changes.oldIndex);
         }
         break;
       case 'set':
+        changes.oldValues.forEach(model => {
+          this._stopObservingCellSource(model);
+        });
         changes.newValues.forEach((model, index) => {
           this._addCellProvider(changes.newIndex + index);
           this._removeCellProvider(changes.newIndex + index + 1);
         });
         break;
       case 'clear':
+        changes.oldValues.forEach(model => {
+          this._stopObservingCellSource(model);
+        });
         for (
           let index = this._searchProviders.length - 1;
           index >= 0;
@@ -636,6 +656,42 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
   private _onCellMetadataChanged(_: ICellModel, change: IMapChange): void {
     if (change.key === 'editable') {
       // The search box disables Replace for matches in read-only cells
+      this._stateChanged.emit();
+    }
+  }
+
+  private _observeCellSource(model: ICellModel): void {
+    if (this._observedCellModels.has(model)) {
+      return;
+    }
+    model.sharedModel.changed.connect(this._onCellSharedModelChanged, this);
+    this._observedCellModels.add(model);
+  }
+
+  private _stopObservingCellSource(model: ICellModel): void {
+    if (!this._observedCellModels.delete(model)) {
+      return;
+    }
+    model.sharedModel.changed.disconnect(this._onCellSharedModelChanged, this);
+  }
+
+  private _stopObservingCellSources(): void {
+    for (const model of this._observedCellModels) {
+      model.sharedModel.changed.disconnect(
+        this._onCellSharedModelChanged,
+        this
+      );
+    }
+    this._observedCellModels.clear();
+  }
+
+  /**
+   * Cell providers update their own matches when the source changes, including
+   * undo and redo. The search model restarts the query only after this provider
+   * emits `stateChanged`.
+   */
+  private _onCellSharedModelChanged(_: ISharedCell, change: CellChange): void {
+    if (this._searchActive && change.sourceChange) {
       this._stateChanged.emit();
     }
   }
@@ -1093,6 +1149,7 @@ export class NotebookSearchProvider extends SearchProvider<NotebookPanel> {
   private _selectionLock: boolean = false;
   private _searchActive: boolean = false;
   private _cellSelectionChangePending = false;
+  private _observedCellModels = new Set<ICellModel>();
 }
 
 /**

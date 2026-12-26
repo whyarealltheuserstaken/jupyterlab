@@ -15,6 +15,7 @@ import {
 } from '@jupyterlab/documentsearch';
 import type { CodeCell, CodeCellModel, MarkdownCell } from '@jupyterlab/cells';
 import { CellSearchProvider } from '@jupyterlab/cells';
+import type { YCodeCell, YMarkdownCell } from '@jupyter/ydoc';
 import { Widget } from '@lumino/widgets';
 
 /**
@@ -1395,6 +1396,7 @@ describe('@jupyterlab/notebook', () => {
         panel.model!.sharedModel.insertCells(0, [
           { cell_type: 'code', source: 'test1 test2' }
         ]);
+        panel.model!.cells.get(0).sharedModel.clearUndoHistory();
         // The search box debounces the search and renders on timers
         jest.useRealTimers();
         model = new SearchDocumentModel(provider, 0);
@@ -1412,6 +1414,45 @@ describe('@jupyterlab/notebook', () => {
         jest.useFakeTimers();
       });
 
+      const counter = () =>
+        view.node.querySelector('.jp-DocumentSearch-index-counter')
+          ?.textContent;
+
+      const undoManager = (cellIndex = 0) =>
+        (
+          panel.model!.cells.get(cellIndex).sharedModel as
+            | YCodeCell
+            | YMarkdownCell
+        ).undoManager;
+
+      const waitForCounter = async (expected: string): Promise<void> => {
+        for (let attempt = 0; attempt < 20; attempt++) {
+          await rendered(view);
+          if (counter() === expected) {
+            return;
+          }
+          await Promise.race([
+            signalToPromise(model.stateChanged),
+            new Promise(resolve => {
+              window.setTimeout(resolve, 50);
+            })
+          ]);
+        }
+        expect(counter()).toBe(expected);
+      };
+
+      const setCellSource = async (
+        source: string,
+        cellIndex = 0
+      ): Promise<void> => {
+        const cell = panel.model!.cells.get(cellIndex);
+        const refreshed = signalToPromise(model.stateChanged);
+        cell.sharedModel.setSource(source);
+        undoManager()?.stopCapturing();
+        await refreshed;
+        await rendered(view);
+      };
+
       it('should update the replace buttons when a cell becomes read-only or editable', async () => {
         const cell = panel.model!.cells.get(0);
         expect(disabledButtons()).toEqual([false, false]);
@@ -1425,6 +1466,206 @@ describe('@jupyterlab/notebook', () => {
         await signalToPromise(model.stateChanged);
         await rendered(view);
         expect(disabledButtons()).toEqual([false, false]);
+      });
+
+      it('should refresh matches after undo restores deleted text', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123');
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        const deleted = signalToPromise(model.stateChanged);
+        cell.sharedModel.updateSource(2, 3, '');
+        undoManager()?.stopCapturing();
+        await deleted;
+        await waitForCounter('-/-');
+
+        const restored = signalToPromise(model.stateChanged);
+        cell.sharedModel.undo();
+        await restored;
+        await waitForCounter('1/1');
+        expect(cell.sharedModel.getSource()).toBe('123');
+      });
+
+      it('should refresh matches after redo removes restored text', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123');
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        const deleted = signalToPromise(model.stateChanged);
+        cell.sharedModel.updateSource(2, 3, '');
+        undoManager()?.stopCapturing();
+        await deleted;
+        await waitForCounter('-/-');
+
+        cell.sharedModel.undo();
+        await waitForCounter('1/1');
+
+        const redone = signalToPromise(model.stateChanged);
+        cell.sharedModel.redo();
+        await redone;
+        await waitForCounter('-/-');
+        expect(cell.sharedModel.getSource()).toBe('12');
+      });
+
+      it('should refresh matches through repeated undo and redo', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123');
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        const deleted = signalToPromise(model.stateChanged);
+        cell.sharedModel.updateSource(2, 3, '');
+        undoManager()?.stopCapturing();
+        await deleted;
+        await waitForCounter('-/-');
+
+        for (let cycle = 0; cycle < 3; cycle++) {
+          cell.sharedModel.undo();
+          await waitForCounter('1/1');
+          expect(counter()).toBe('1/1');
+          cell.sharedModel.redo();
+          await waitForCounter('-/-');
+          expect(counter()).toBe('-/-');
+        }
+        expect(cell.sharedModel.getSource()).toBe('12');
+      });
+
+      it('should refresh matches after undoing a replacement', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123');
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        model.replaceText = 'xyz';
+        await model.replaceCurrentMatch();
+        undoManager()?.stopCapturing();
+        await waitForCounter('-/-');
+        expect(cell.sharedModel.getSource()).toBe('xyz');
+
+        cell.sharedModel.undo();
+        await waitForCounter('1/1');
+        expect(cell.sharedModel.getSource()).toBe('123');
+      });
+
+      it('should refresh matches after undoing replace all', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123 123');
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/2');
+
+        model.replaceText = 'x';
+        await model.replaceAllMatches();
+        undoManager()?.stopCapturing();
+        await waitForCounter('-/-');
+        expect(cell.sharedModel.getSource()).toBe('x x');
+
+        cell.sharedModel.undo();
+        await waitForCounter('1/2');
+        expect(cell.sharedModel.getSource()).toBe('123 123');
+      });
+
+      it('should refresh matches after undo in a markdown cell', async () => {
+        panel.model!.sharedModel.deleteCellRange(0, panel.model!.cells.length);
+        panel.model!.sharedModel.insertCells(0, [
+          { cell_type: 'markdown', source: '123' }
+        ]);
+        panel.model!.cells.get(0).sharedModel.clearUndoHistory();
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        const cell = panel.model!.cells.get(0);
+        const deleted = signalToPromise(model.stateChanged);
+        cell.sharedModel.updateSource(2, 3, '');
+        undoManager()?.stopCapturing();
+        await deleted;
+        await waitForCounter('-/-');
+
+        cell.sharedModel.undo();
+        await waitForCounter('1/1');
+        expect(cell.sharedModel.getSource()).toBe('123');
+      });
+
+      it('should refresh matches after undo with a regular expression', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('a1b a2b');
+        model.useRegex = true;
+        await signalToPromise(model.stateChanged);
+        model.searchExpression = 'a.b';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/2');
+
+        const deleted = signalToPromise(model.stateChanged);
+        cell.sharedModel.updateSource(6, 7, '');
+        undoManager()?.stopCapturing();
+        await deleted;
+        await waitForCounter('1/1');
+
+        cell.sharedModel.undo();
+        await waitForCounter('1/2');
+        expect(cell.sharedModel.getSource()).toBe('a1b a2b');
+      });
+
+      it('should refresh matches after undo with a case-sensitive query', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('Abc abc');
+        model.caseSensitive = true;
+        await signalToPromise(model.stateChanged);
+        model.searchExpression = 'Abc';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        const deleted = signalToPromise(model.stateChanged);
+        cell.sharedModel.updateSource(0, 3, '');
+        undoManager()?.stopCapturing();
+        await deleted;
+        await waitForCounter('-/-');
+
+        cell.sharedModel.undo();
+        await waitForCounter('1/1');
+        expect(cell.sharedModel.getSource()).toBe('Abc abc');
+      });
+
+      it('should not search again after the query ends', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123');
+        model.searchExpression = '123';
+        await signalToPromise(model.stateChanged);
+        await waitForCounter('1/1');
+
+        await model.endQuery();
+        const startQuery = jest.spyOn(provider, 'startQuery');
+        cell.sharedModel.updateSource(2, 3, '');
+        undoManager()?.stopCapturing();
+        cell.sharedModel.undo();
+        await rendered(view);
+        await rendered(view);
+        expect(startQuery).not.toHaveBeenCalled();
+        startQuery.mockRestore();
+      });
+
+      it('should not search again when the query is empty', async () => {
+        const cell = panel.model!.cells.get(0);
+        await setCellSource('123');
+        model.searchExpression = '';
+        await signalToPromise(model.stateChanged);
+        await rendered(view);
+
+        const startQuery = jest.spyOn(provider, 'startQuery');
+        cell.sharedModel.updateSource(0, 0, '123');
+        undoManager()?.stopCapturing();
+        cell.sharedModel.undo();
+        await rendered(view);
+        await rendered(view);
+        expect(startQuery).not.toHaveBeenCalled();
+        startQuery.mockRestore();
       });
     });
   });
